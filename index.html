@@ -1,0 +1,231 @@
+<!doctype html><html lang="es"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Administrador</title><style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#eef1f5;color:#17202e;font:16px/1.4 system-ui,sans-serif}
+main{max-width:1200px;margin:auto;padding:20px}
+input,select,textarea,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #c5cdda;background:#fff;color:#17202e}
+.caja input,.caja select,.caja textarea,.caja>button,#login>*,#buscar{width:100%;margin:5px 0}
+button{cursor:pointer}button.go,#tabs button.on{background:#1457d9;border-color:#1457d9;color:#fff}
+#login{max-width:320px;margin:12vh auto}
+#panel{display:grid;grid-template-columns:190px 1fr;gap:20px;align-items:start}
+#tabs{display:flex;flex-direction:column;gap:6px}#tabs button{text-align:left}
+.vista{display:grid;grid-template-columns:340px 1fr;gap:18px;align-items:start}
+.caja{background:#fff;border-radius:8px;padding:14px}
+.fila{display:flex;gap:8px;align-items:center;background:#fff;border-left:5px solid #1457d9;border-radius:8px;padding:8px 10px;margin:6px 0}
+.fila div{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}.fila small{display:block;color:#5a667a}
+video{width:100%;background:#000;border-radius:8px}
+@media(max-width:800px){#panel,.vista{grid-template-columns:1fr}.fila{flex-wrap:wrap}}
+#msg:not(:empty){position:fixed;top:12px;left:50%;transform:translateX(-50%);width:min(520px,92%);margin:0;padding:12px;border-radius:8px;background:#17202e;color:#fff;text-align:center;z-index:9}
+button:disabled{opacity:.5}
+.fila{flex-wrap:wrap}
+.fila div{flex:1 0 100%;font-weight:700;font-size:1.15em;white-space:nowrap;text-overflow:ellipsis}
+.fila small{font-weight:400;font-size:.8em;overflow:hidden;text-overflow:ellipsis}
+</style>
+<main>
+<section id="login"><h1>Administrador</h1><input id="pin" type="password" placeholder="PIN"><button class="go" id="entrar">Entrar</button></section>
+<section id="panel" hidden>
+<nav id="tabs"><button class="on" data-t="canales">Canales</button><button data-t="clientes">Clientes</button><button data-t="pagos">Pagos</button><button id="salir">Cerrar sesión</button></nav>
+<div>
+<div class="vista" id="canales-v">
+<div class="caja"><h2>Agregar canal</h2>
+<input id="nombre" placeholder="Nombre del canal"><input id="url" placeholder="Link https://...">
+<label>Sección <select id="seccion"></select></label>
+<video id="prueba" controls muted playsinline hidden></video>
+<button id="probar">Probar link</button><button class="go" id="agregar">Guardar canal</button><button id="cancelar" hidden>Cancelar edición</button>
+<details><summary>Importar varios</summary><textarea id="masivo" rows="5" placeholder="Lista M3U, o una línea por canal: Nombre | link"></textarea><button id="importar">Importar lista</button></details></div>
+<div><h2 id="totalc">Canales</h2><details><summary>Secciones</summary><div id="secs"></div><button id="nuevasec">+ Nueva sección</button></details><input id="buscar" placeholder="Buscar canal"><select id="filtro"></select><div id="canales"></div></div></div>
+<div class="vista" id="clientes-v" hidden>
+<div class="caja"><h2>Nuevo cliente</h2>
+<input id="usuario" placeholder="Usuario (sin espacios)" autocapitalize="none"><input id="clave" placeholder="Contraseña (mínimo 6)">
+<label>Duración <select id="meses"><option value="1">1 mes</option><option value="3">3 meses</option><option value="6">6 meses</option><option value="12">1 año</option></select></label>
+<label><input type="checkbox" id="cobrar" checked style="width:auto"> Registrar el primer pago</label>
+<button class="go" id="crear">Crear cliente</button></div>
+<div><h2 id="totalk">Clientes</h2><div id="clientes"></div></div></div>
+</div>
+<div class="vista" id="pagos-v" hidden>
+<div class="caja"><h2>Precio mensual</h2><input id="precio" type="number" min="0" step="any"><button class="go" id="gprecio">Guardar precio</button>
+<h2>Mes</h2><input id="mes" type="month"></div>
+<div><h2 id="total">Total</h2><div id="pagos"></div></div></div>
+</div>
+</div></section>
+<p id="msg" role="status"></p><small id="ver"></small></main>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js"></script>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {initializeAuth,inMemoryPersistence,getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getDatabase,ref,get,set,push,update,remove} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+const config={apiKey:"AIzaSyDNcYs0Liq5owyN71l-J5yxYNEupNaN_vU",authDomain:"juego-73eec.firebaseapp.com",databaseURL:"https://juego-73eec-default-rtdb.firebaseio.com",projectId:"juego-73eec",storageBucket:"juego-73eec.firebasestorage.app",messagingSenderId:"1036415896248",appId:"1:1036415896248:web:a602680fafa74725b1024d"};
+const app=initializeApp(config),auth=getAuth(app),db=getDatabase(app);
+const $=id=>document.getElementById(id),correo=u=>u.trim().toLowerCase()+"@canales.app",decir=t=>$("msg").textContent=t;
+const VERSION_APP="1.17";
+$("ver").textContent="Versión "+VERSION_APP;
+let SECCIONES=["General","Infantiles","Deportes","Películas","Noticias","Música"],precio=0,editando=null,ADMIN="mariojose2808@gmail.com",DIA=864e5;
+const iso=t=>{const d=new Date(t);return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const fin=t=>new Date(iso(t)+"T23:59:59").getTime();
+const error=e=>decir("Error: "+(e.code||e.message));
+const opciones=(x,v)=>{x.replaceChildren(...SECCIONES.map(n=>new Option(n,n)));x.value=v;return x};
+opciones($("seccion"),"General");
+let lista=[],hls;
+$("entrar").onclick=()=>signInWithEmailAndPassword(auth,ADMIN,$("pin").value).catch(()=>decir("PIN incorrecto o sin conexión."));
+$("pin").onkeydown=e=>{if(e.key==="Enter")$("entrar").click()};
+$("salir").onclick=()=>signOut(auth).then(()=>location.reload());
+onAuthStateChanged(auth,u=>{
+ if(u?.email!==ADMIN)return;
+ $("login").hidden=true;$("panel").hidden=false;decir("");ajustes().catch(error).then(()=>canales()).catch(error);clientes().catch(error);pagos().catch(error);
+});
+document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{
+ document.querySelectorAll("[data-t]").forEach(x=>{x.classList.toggle("on",x===b);$(x.dataset.t+"-v").hidden=x!==b});decir("");
+});
+function fila(texto,nota,...extra){
+ const d=document.createElement("div"),t=document.createElement("div"),m=document.createElement("small");
+ d.className="fila";t.textContent=texto;m.textContent=nota;t.append(m);d.append(t,...extra);return d;
+}
+function boton(t,fn){const b=document.createElement("button");b.textContent=t;b.onclick=()=>fn().catch(error);return b}
+const sumarMeses=(t,n)=>{const d=new Date(t),dia=d.getDate();d.setMonth(d.getMonth()+n);if(d.getDate()!==dia)d.setDate(0);return fin(d)};
+const clavePago=()=>"tv_pagos/"+push(ref(db,"tv_pagos")).key;
+async function ajustes(){
+ const a=(await get(ref(db,"tv_ajustes"))).val()||{};
+ if(a.secciones)SECCIONES=Object.values(a.secciones);
+ precio=a.precio||0;$("precio").value=precio||"";
+ secciones();
+}
+function secciones(){
+ opciones($("seccion"),SECCIONES.includes($("seccion").value)?$("seccion").value:"General");
+ const v=$("filtro").value;
+ $("filtro").replaceChildren(new Option("Todas las secciones",""),...SECCIONES.map(n=>new Option(n,n)));
+ $("filtro").value=SECCIONES.includes(v)?v:"";
+ $("secs").replaceChildren(...SECCIONES.filter(n=>n!=="General").map(n=>fila(n,"",
+  boton("Renombrar",async()=>{const x=prompt("Nuevo nombre",n)?.trim();if(x&&!SECCIONES.includes(x))await cambiarSeccion(n,x)}),
+  boton("Borrar",async()=>{if(confirm("¿Borrar "+n+"? Sus canales pasan a General."))await cambiarSeccion(n,null)}))));
+}
+async function cambiarSeccion(vieja,nueva){
+ const l=nueva?SECCIONES.map(n=>n===vieja?nueva:n):SECCIONES.filter(n=>n!==vieja),c={"tv_ajustes/secciones":l};
+ lista.forEach(([id,x])=>{if(x.seccion===vieja)c["tv_canales/"+id+"/seccion"]=nueva||"General"});
+ await update(ref(db),c);SECCIONES=l;secciones();await canales();decir("Secciones actualizadas.");
+}
+$("nuevasec").onclick=async()=>{
+ const x=prompt("Nombre de la sección")?.trim();
+ if(!x||x==="Todos"||SECCIONES.includes(x))return;
+ try{await set(ref(db,"tv_ajustes/secciones"),[...SECCIONES,x]);SECCIONES.push(x);secciones();pintar();decir("Sección creada.")}catch(e){error(e)}
+};
+$("gprecio").onclick=async()=>{
+ try{precio=Number($("precio").value)||0;await set(ref(db,"tv_ajustes/precio"),precio);decir("Precio guardado.")}catch(e){error(e)}
+};
+$("mes").value=iso(Date.now()).slice(0,7);
+$("mes").onchange=()=>pagos().catch(error);
+async function pagos(){
+ const l=Object.entries((await get(ref(db,"tv_pagos"))).val()||{}).filter(([,p])=>iso(p.fecha).startsWith($("mes").value)).reverse();
+ $("total").textContent="Total: "+l.reduce((t,[,p])=>t+p.monto,0).toLocaleString("es")+" ("+l.length+" pagos)";
+ $("pagos").replaceChildren(...l.map(([id,p])=>fila(p.usuario+" · "+p.monto.toLocaleString("es"),new Date(p.fecha).toLocaleDateString("es")+" · "+p.meses+" mes(es)",
+  boton("Anular",async()=>{if(confirm("¿Anular este pago? La fecha de vencimiento no cambia.")){await remove(ref(db,"tv_pagos/"+id));await pagos()}}))));
+}
+async function clientes(){
+ const l=Object.entries((await get(ref(db,"tv_clientes"))).val()||{}).sort((a,b)=>a[1].vence-b[1].vence);
+ $("totalk").textContent="Clientes ("+l.length+")";
+ $("clientes").replaceChildren(...l.map(([id,c])=>{
+  const r=ref(db,"tv_clientes/"+id),dias=Math.ceil((c.vence-Date.now())/DIA),f=document.createElement("input");
+  const cambiar=async v=>{await update(r,{vence:v});await clientes();decir("Fecha guardada.")};
+  f.type="date";f.value=iso(c.vence);f.onchange=()=>f.value&&cambiar(new Date(f.value+"T23:59:59").getTime()).catch(error);
+  return fila(c.usuario,c.vence<Date.now()?"🔴 Vencido":((dias<=5?"🟡 Por vencer: ":"🟢 Activo: ")+dias+" días")+(c.pagado?" · Pagó el "+new Date(c.pagado).toLocaleDateString("es"):""),f,
+   boton("✓ Marcar pagado",async()=>{
+    const n=Number(prompt("¿Cuántos meses pagó "+c.usuario+"?","1"));
+    if(!Number.isInteger(n)||n<1)return;
+    const t=prompt("Monto cobrado",precio*n);if(t===null)return;
+    const monto=Number(t.replace(",","."));if(t.trim()===""||!(monto>=0))return decir("Monto no válido.");
+    const hasta=sumarMeses(Math.max(c.vence,Date.now()),n);
+    await update(ref(db),{["tv_clientes/"+id+"/vence"]:hasta,["tv_clientes/"+id+"/pagado"]:Date.now(),[clavePago()]:{usuario:c.usuario,monto,meses:n,fecha:Date.now()}});
+    await clientes();await pagos();decir("Pago registrado. Activo hasta el "+new Date(hasta).toLocaleDateString("es"));
+   }),
+   boton("Borrar",async()=>{if(confirm("¿Borrar a "+c.usuario+"?")){await remove(r);await clientes()}}));
+ }));
+}
+const alta=initializeAuth(initializeApp(config,"alta"),{persistence:inMemoryPersistence});
+const conTiempo=p=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error("no hay respuesta. Revisa tu internet y vuelve a intentar.")),15000))]);
+$("crear").onclick=async()=>{
+ const u=$("usuario").value.trim().toLowerCase(),p=$("clave").value;
+ if(!/^[a-z0-9._-]+$/.test(u))return decir("El usuario no puede llevar espacios, tildes ni ñ.");
+ if(p.length<6)return decir("La contraseña necesita 6 caracteres o más.");
+ const d=new Date(),dia=d.getDate();d.setMonth(d.getMonth()+Number($("meses").value));if(d.getDate()!==dia)d.setDate(0);
+ const b=$("crear");b.disabled=true;b.textContent="Creando…";decir("");
+ try{
+  let r;
+  try{r=await conTiempo(createUserWithEmailAndPassword(alta,correo(u),p))}
+  catch(e){
+   if(e.code!=="auth/email-already-in-use")throw e;
+   // la cuenta ya existe: si la clave coincide, se completa el registro que faltaba
+   try{r=await conTiempo(signInWithEmailAndPassword(alta,correo(u),p))}
+   catch(x){throw new Error("ese usuario ya existe con otra contraseña. Usa otro nombre.")}
+   if((await conTiempo(get(ref(db,"tv_clientes/"+r.user.uid)))).exists())throw new Error("ese cliente ya está en la lista.");
+  }
+  await conTiempo(set(ref(db,"tv_clientes/"+r.user.uid),{usuario:u,vence:fin(d)}));
+  $("usuario").value=$("clave").value="";decir("Cliente creado: "+u);
+  if($("cobrar").checked&&precio>0){
+   const n=Number($("meses").value);
+   await conTiempo(update(ref(db),{[clavePago()]:{usuario:u,monto:precio*n,meses:n,fecha:Date.now()},["tv_clientes/"+r.user.uid+"/pagado"]:Date.now()}));
+   await pagos();
+  }
+  await conTiempo(clientes());
+ }catch(e){
+  decir(/permission.denied/i.test(e.code||e.message)?"Firebase negó el permiso: revisa y publica las reglas de Realtime Database.":"Error: "+(e.message||e.code));
+ }finally{
+  b.disabled=false;b.textContent="Crear cliente";signOut(alta).catch(()=>{});
+ }
+};
+async function canales(){lista=Object.entries((await get(ref(db,"tv_canales"))).val()||{}).sort((a,b)=>(a[1].orden??1e12)-(b[1].orden??1e12));pintar()}
+async function mover(id,otro){
+ const i=lista.findIndex(x=>x[0]===id),j=lista.findIndex(x=>x[0]===otro);
+ [lista[i],lista[j]]=[lista[j],lista[i]];
+ const c={};lista.forEach(([k,x],n)=>{x.orden=n;c[k+"/orden"]=n});
+ pintar();await update(ref(db,"tv_canales"),c);
+}
+function terminar(){editando=null;$("nombre").value=$("url").value="";$("cancelar").hidden=true;$("agregar").textContent="Guardar canal";parar()}
+$("cancelar").onclick=terminar;
+$("filtro").onchange=pintar;
+function pintar(){
+ $("totalc").textContent="Canales ("+lista.length+")"+(lista.length>100?" · se muestran 100, usa el buscador":"");
+ const q=$("buscar").value.toLowerCase(),sec=$("filtro").value;
+ const ver=lista.filter(([,c])=>c.nombre.toLowerCase().includes(q)&&(!sec||(c.seccion||"General")===sec)).slice(0,100);
+ $("canales").replaceChildren(...ver.map(([id,c],i)=>{
+  const sube=boton("▲",()=>mover(id,ver[i-1][0])),baja=boton("▼",()=>mover(id,ver[i+1][0]));
+  sube.disabled=!i;baja.disabled=i===ver.length-1;
+  return fila(c.nombre,(c.seccion||"General")+" · "+c.url,sube,baja,
+   boton("Editar",async()=>{editando=id;parar();$("nombre").value=c.nombre;$("url").value=c.url;$("seccion").value=c.seccion||"General";$("cancelar").hidden=false;$("agregar").textContent="Guardar cambios";$("nombre").focus()}),
+   boton("Borrar",async()=>{if(confirm("¿Borrar "+c.nombre+"?")){await remove(ref(db,"tv_canales/"+id));await canales()}}));
+ }));
+}
+$("buscar").oninput=pintar;
+function parar(){const v=$("prueba");hls?.destroy();hls=null;v.removeAttribute("src");v.load();v.hidden=true}
+$("probar").onclick=()=>{
+ const u=$("url").value.trim(),v=$("prueba");parar();
+ if(!u.startsWith("https://"))return decir("El link debe empezar con https://");
+ v.hidden=false;decir("Probando… si se ve el video, el link funciona.");
+ const falla=()=>decir("Ese link no se puede reproducir.");v.onerror=()=>{if(!v.hidden&&!hls)falla()};
+ if(u.includes(".m3u8")&&window.Hls?.isSupported()){hls=new Hls();hls.on(Hls.Events.ERROR,(_,d)=>{if(d.fatal)falla()});hls.loadSource(u);hls.attachMedia(v)}else v.src=u;
+ v.play().catch(()=>{});
+};
+$("url").oninput=parar;
+async function sumar(nuevos){
+ const ok=nuevos.filter(c=>c.nombre&&c.url?.startsWith("https://"));
+ if(!ok.length){decir("Falta el nombre o el link no empieza con https://");return false}
+ const cambios={};ok.forEach(c=>cambios[push(ref(db,"tv_canales")).key]={...c,seccion:$("seccion").value,orden:Date.now()+Object.keys(cambios).length});
+ try{await update(ref(db,"tv_canales"),cambios);await canales();decir(ok.length+" agregado(s), "+(nuevos.length-ok.length)+" omitido(s).");return true}
+ catch(e){error(e);return false}
+}
+$("agregar").onclick=async()=>{
+ const c={nombre:$("nombre").value.trim(),url:$("url").value.trim()};
+ if(!editando){if(await sumar([c]))terminar();return}
+ if(!c.nombre||!c.url.startsWith("https://"))return decir("Falta el nombre o el link no empieza con https://");
+ try{await update(ref(db,"tv_canales/"+editando),{...c,seccion:$("seccion").value});terminar();await canales();decir("Canal actualizado.")}catch(e){error(e)}
+};
+$("importar").onclick=async()=>{
+ const out=[];let n="";
+ for(const x of $("masivo").value.split("\n").map(s=>s.trim()).filter(Boolean)){
+  if(x.startsWith("#EXTINF"))n=x.slice(x.lastIndexOf(",")+1).trim();
+  else if(x.startsWith("#"))continue;
+  else if(x.includes("|")){const i=x.indexOf("|");out.push({nombre:x.slice(0,i).trim(),url:x.slice(i+1).trim()})}
+  else{out.push({nombre:n,url:x});n=""}
+ }
+ if(await sumar(out))$("masivo").value="";
+};
+</script>
